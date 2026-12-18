@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-agent-map",
+  "name": "Agent Map",
+  "version": "0.2.1",
+  "description": "Every agent across your workspaces on one map: who needs you, who is stuck, what each finished, cost and context, task links, terminal peek.",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "agent-map",
+        "title": "Agent Map",
+        "icon": "layers",
+        "entry": "src/map.html",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "agent-map-tab",
+        "title": "Agent Map",
+        "extensions": [".agentmap"],
+        "entry": "src/map.html",
+        "frame": "isolated"
+      }
+    ],
+    "settings": [
+      {
+        "key": "mapFile",
+        "title": "Main-area tab file",
+        "description": "Absolute path of an empty *.agentmap file inside one of your Orca workspaces, e.g. /home/me/notes/agents.agentmap. When set, Agent Map opens there as a main-area tab on start and from the status bar. Empty: the status bar opens the sidebar panel.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "repoRoles",
+        "title": "Repository roles",
+        "description": "Lane for agents whose tab title has no role prefix (BRAIN, DEV, REVIEW, RELEASE, QA), as repo=ROLE pairs separated by commas, e.g. notes=BRAIN, e2e-tests=QA. Others go to Dev.",
+        "type": "string",
+        "default": ""
+      }
+    ],
+    "commands": [
+      {
+        "id": "agent-map.show",
+        "title": "Agent Map: show"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "agents",
+        "text": "agents",
+        "icon": "agent",
+        "tooltip": "Agent Map",
+        "alignment": "left",
+        "command": "agent-map.show"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "agent:read" },
+    { "kind": "terminal:read" },
+    { "kind": "terminal:send" },
+    { "kind": "settings:own" }
+  ]
+}

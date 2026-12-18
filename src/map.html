@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="./map.css">
+</head>
+<body>
+<header>
+  <div id="counts"></div>
+  <label class="search"><input id="q" type="search" placeholder="Tìm task, tên, repo…  ( / )" autocomplete="off" spellcheck="false"></label>
+  <div class="zoom">
+    <button id="zoomOut" title="Thu nhỏ (Ctrl -)">−</button>
+    <button id="zoomLevel" title="Về 100% (Ctrl 0)">100%</button>
+    <button id="zoomIn" title="Phóng to (Ctrl +)">+</button>
+    <button id="zoomFit" title="Vừa màn hình">Vừa</button>
+    <button id="view"></button>
+    <button id="bell" title=""></button>
+    <button id="lang" title="Switch to English">EN</button>
+  </div>
+</header>
+<main id="board">
+  <svg id="wires"></svg>
+  <section data-tier="0"><h2>Brain <em></em></h2><div class="row"></div></section>
+  <section data-tier="1"><h2>Dev / Review <em></em></h2><div class="row"></div></section>
+  <section data-tier="2"><h2>QA <em></em></h2><div class="row"></div></section>
+</main>
+<p id="empty" hidden></p>
+<script type="module" src="./map.js"></script>
+</body>
+</html>
