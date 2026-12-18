@@ -40,6 +40,7 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 .stat.alert { box-shadow: 0 0 18px -4px var(--need); animation: pulse 1.4s infinite; }
 .stat.on { background: color-mix(in srgb, var(--c) 30%, var(--orca-card)); border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 18px -6px var(--c); }
 
+.tools { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex: 1 1 420px; min-width: 0; }
 .search { flex: 1 1 110px; max-width: 360px; display: flex; }
 .search input {
   flex: 1; min-width: 0; font: 500 13px var(--orca-font-sans); color: var(--orca-foreground);
@@ -47,7 +48,7 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 }
 .search input:focus { border-color: var(--BRAIN); box-shadow: 0 0 0 2px color-mix(in srgb, var(--BRAIN) 30%, transparent); }
 .search input::placeholder { color: var(--orca-muted-foreground); }
-.zoom { display: flex; border: 1px solid var(--orca-border); border-radius: 10px; overflow: hidden; background: var(--orca-card); }
+.zoom { display: flex; flex: none; border: 1px solid var(--orca-border); border-radius: 10px; overflow: hidden; background: var(--orca-card); }
 .zoom button { font: 600 13px var(--orca-font-sans); color: var(--orca-foreground); background: none; border: 0; padding: 6px 9px; cursor: pointer; }
 .zoom button + button { border-left: 1px solid var(--orca-border); }
 .zoom button:hover { background: color-mix(in srgb, var(--BRAIN) 18%, transparent); }

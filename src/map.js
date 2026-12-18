@@ -52,10 +52,8 @@ const STR = {
     keys: '/ tìm · mũi tên di chuyển · Enter mở terminal · Shift+click xem nhanh terminal · Esc xoá lọc',
     termOpen: 'Mở terminal',
     termImage: '[ảnh — Mở terminal để xem]',
-    cost: 'các phiên đang mở',
     today: 'hôm nay',
     todayTitle: 'Chi phí Claude từ 0h hôm nay, mọi phiên kể cả đã đóng và sub-agent, tính bằng ccusage từ log ~/.claude',
-    costTitle: 'Cộng chi phí cả phiên (từ lúc mở, có thể từ hôm trước) của các agent đang có trên map, đọc từ statusline Claude. Không phải chi phí hôm nay; phiên đã đóng không tính.',
     ctxTitle: 'Mức dùng context window',
     subs: 'sub-agent',
     peekMore: 'Shift+click để xem đầy đủ',
@@ -86,10 +84,8 @@ const STR = {
     keys: '/ search · arrows move · Enter opens terminal · Shift+click peeks the terminal · Esc clears filters',
     termOpen: 'Open terminal',
     termImage: '[image — open the terminal to see it]',
-    cost: 'open sessions',
     today: 'today',
     todayTitle: 'Claude spend since midnight across every session, closed ones and sub-agents included, computed by ccusage from the ~/.claude logs',
-    costTitle: 'Sum of whole-session cost (since each session started, possibly days ago) of the agents on the map, read from the Claude statusline. Not today\'s spend; closed sessions are not counted.',
     ctxTitle: 'Context window used',
     subs: 'sub-agents',
     peekMore: 'Shift+click for the full text',
@@ -411,7 +407,6 @@ function render() {
     stat('failed', failed, t.stat.failed),
     stat('unread', map.nodes.filter(unread).length, t.stat.unread)
   )
-  const total = map.nodes.reduce((s, n) => s + (n.status?.cost ?? 0), 0)
   const money = (v) => `$${v.toFixed(v < 100 ? 2 : 0)}`
   const costTile = (v, label, title) => {
     const c = el('span', 'stat cost')
@@ -420,7 +415,6 @@ function render() {
     counts.append(c)
   }
   if (map.today != null) costTile(map.today, t.today, t.todayTitle)
-  if (total && (map.today == null || money(total) !== money(map.today))) costTile(total, t.cost, t.costTitle)
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const nodes = map.nodes
     .filter((n) => (MATCH[filter] ?? MATCH.all)(n) && words.every((w) => haystack(n).includes(w)))

@@ -7,7 +7,7 @@ An [Orca](https://onorca.dev) plugin that puts every coding agent across your wo
 - **What each one finished.** The card shows the last message; hover shows the first lines, with markdown tables rendered as tables.
 - **What you have not read yet.** Done / needs-you cards you have not opened since they changed carry a `new` badge, and a `new` tile filters them.
 - **Bell.** A chime when an agent finishes (2 notes) or needs you (3 notes). Mute with the bell button.
-- **Cost and context.** If your Claude Code statusline prints `◆ model | N% | $cost`, each card shows model, context % (amber ≥60, red ≥80), cost and running sub-agents; the header shows the total.
+- **Cost and context.** If your Claude Code statusline prints `◆ model | N% | $cost`, each card shows model, context % (amber ≥60, red ≥80), cost and running sub-agents; the header shows today's spend (ccusage).
 - **Today's spend.** If [ccusage](https://github.com/ryoppippi/ccusage) is installed (PATH or `~/.bun/bin`), a `today` tile shows Claude spend since midnight across every session, closed ones and sub-agents included (re-read every 2 minutes). The open-sessions tile only shows when it differs.
 - **Task links.** Agents whose tab titles share a task ID (`ABC-SomeTask`) are wired by lane. A task also hangs (dotted) under every brain/orchestrator session whose transcript mentions that ID.
 - **Terminal peek.** Shift+click a card: its latest output, live, with an input that sends a line + Enter. Click a card to jump to its terminal.
