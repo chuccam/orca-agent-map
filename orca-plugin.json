@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-map",
   "name": "Agent Map",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Every agent across your workspaces on one map: who needs you, who is stuck, what each finished, cost and context, task links, terminal peek.",
   "engines": {
     "orca": ">=1.4.300"
