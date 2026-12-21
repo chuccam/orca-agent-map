@@ -213,7 +213,6 @@ function assignHues(repos) {
 function avatar(n) {
   const h = hash(n.title)
   const box = el('div', 'avatar')
-  box.style.setProperty('--a', `hsl(${repoHue.get(n.repo) ?? 0} 65% 60%)`)
   box.title = n.repo
   box.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">
     <circle cx="20" cy="20" r="19" class="bg"/>
@@ -301,6 +300,7 @@ function card(n) {
   const b = el('button', `card ${stateClass(n.state)}`)
   b.dataset.id = n.id
   b.dataset.role = n.role
+  b.style.setProperty('--a', `hsl(${repoHue.get(n.repo) ?? 0} 65% 60%)`)
   const msg = n.message ? plain(n.message) : ''
   const top = el('div', 'top')
   top.append(el('span', 'role', n.role))
