@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildMap, parseRepoRoles, parseStatus, relativeIn, stableSince, todayCost, type RawAgent } from './worker'
+import { buildMap, parseRepoRoles, parseStatus, parseTranscript, relativeIn, stableSince, todayUsage, type RawAgent } from './worker'
 
 const ROLES = parseRepoRoles('brain=BRAIN, e2e = qa, junk=NOPE, =DEV')
 
@@ -100,10 +100,41 @@ test('repo roles setting maps untitled agents, ignores bad pairs', () => {
   assert.equal(map.nodes[0].tier, 1)
 })
 
-test('today cost comes from the first ccusage day, null when absent', () => {
-  assert.equal(todayCost({ daily: [{ totalCost: 78.1 }] }), 78.1)
-  assert.equal(todayCost({ daily: [] }), null)
-  assert.equal(todayCost(null), null)
+test('today cost and tokens come from the first ccusage day, null when absent', () => {
+  assert.deepEqual(todayUsage({ daily: [{ totalCost: 78.1, totalTokens: 1500 }] }), { cost: 78.1, tokens: 1500 })
+  assert.deepEqual(todayUsage({ daily: [] }), { cost: null, tokens: null })
+  assert.deepEqual(todayUsage(null), { cost: null, tokens: null })
+})
+
+test('a cross-session message links sender to recipient by current title or any past session name', () => {
+  const lines = (...xs: object[]) => xs.map((x) => JSON.stringify(x)).join('\n')
+  const mail = (text: string) => {
+    const m = { names: new Set<string>(), from: new Set<string>() }
+    parseTranscript(text, m)
+    return m
+  }
+  const msg = (name: string) => `Another Claude session sent a message:\n<cross-session-message from="uds:/x.sock" from-name="${name}" from-mode="bypass">\nhi\n</cross-session-message>`
+  const d = mail(lines(
+    { type: 'ai-title', aiTitle: 'Giao diện giftcard' },
+    { type: 'user', message: { role: 'user', content: msg('Việc giao agent') } },
+    { type: 'user', message: { role: 'user', content: 'nói về from-name="Fake"' } }
+  ))
+  const q = mail(lines(
+    { type: 'attachment', attachment: { type: 'queued_command', prompt: msg('Giao diện giftcard').replace(/^.*\n/, '') } },
+    { type: 'user', message: { role: 'user', content: msg('Đã đóng') } }
+  ))
+  assert.deepEqual([...d.names], ['Giao diện giftcard'])
+  assert.deepEqual([...d.from], ['Việc giao agent'])
+  const map = buildMap(
+    [agent('b', 'Việc giao agent', 'brain'), agent('d', 'DEV APP-Gc (Gift)', 'shop'), agent('q', 'QA APP-Other', 'e2e')],
+    new Map(),
+    ROLES,
+    new Map([['d', d], ['q', q]])
+  )
+  assert.deepEqual(map.edges, [
+    { from: 'b', to: 'd', kind: 'msg' },
+    { from: 'd', to: 'q', kind: 'msg' }
+  ])
 })
 
 test('mapFile resolves inside a workspace on POSIX and Windows paths', async () => {

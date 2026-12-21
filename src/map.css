@@ -20,6 +20,16 @@ html.light { --working: #16a34a; --need: #d97706; --BRAIN: #9333ea; --DEV: #2563
 body { margin: 0; padding: 14px; font-size: 14px; }
 
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+header.float { animation: drop .18s ease-out; position: fixed; top: 0; left: 0; right: 0; z-index: 20; margin: 0; padding: 10px 14px; background: var(--orca-background); border-bottom: 1px solid var(--orca-border); box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+#showBar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 21; display: flex; align-items: center; gap: 12px; padding: 6px 12px 6px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--BRAIN) 30%, var(--orca-border)); background: color-mix(in srgb, var(--orca-card) 75%, transparent); backdrop-filter: blur(10px); color: var(--orca-foreground); font: 600 12px var(--orca-font-sans); cursor: pointer; box-shadow: 0 8px 24px -8px rgb(0 0 0 / .5); transition: border-color .15s, box-shadow .15s; }
+#showBar[hidden] { display: none; }
+@keyframes drop { from { transform: translateY(-100%); } }
+#showBar:hover { border-color: var(--BRAIN); box-shadow: 0 8px 24px -8px var(--BRAIN); }
+#showBar span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#showBar span.working::before, #showBar span.need::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
+#showBar span.working { --c: var(--working); }
+#showBar span.need { --c: var(--need); color: var(--need); }
+#showBar i { width: 6px; height: 6px; margin: 0 0 3px 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .7; }
 #counts { display: flex; gap: 8px; flex-wrap: wrap; }
 .stat {
   --c: var(--done);
@@ -60,8 +70,8 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 #wires circle { fill: var(--c); }
 #wires g.live { opacity: .9; }
 #wires g.live path { stroke-dasharray: 8 6; }
-#wires g.hub path { stroke-dasharray: 2 6; }
-#wires g.hub { opacity: .55; }
+#wires g.hub path, #wires g.msg path { stroke-dasharray: 2 6; }
+#wires g.hub, #wires g.msg { opacity: .55; }
 #wires.focus g:not(.hot) { opacity: .08; }
 #wires g.hot { opacity: 1; }
 #wires g.hot path { stroke-width: 3; filter: drop-shadow(0 0 5px var(--c)); }
@@ -117,6 +127,7 @@ h2 em { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 6px
   font: 800 10px/16px var(--orca-font-sans); letter-spacing: .04em; color: #111; background: var(--s);
   box-shadow: 0 0 10px -2px var(--s);
 }
+.pin { display: flex; flex: none; color: var(--BRAIN); filter: drop-shadow(0 0 4px var(--BRAIN)); }
 .card[data-role="BRAIN"] { --r: var(--BRAIN); }
 .card[data-role="REVIEW"] { --r: var(--REVIEW); }
 .card[data-role="RELEASE"] { --r: var(--RELEASE); }
@@ -126,10 +137,14 @@ h2 em { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 6px
 .body { flex: 1; min-width: 0; }
 .avatar { position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%; padding: 3px; box-sizing: border-box; border: 2px solid color-mix(in srgb, var(--s) 70%, transparent); }
 .avatar svg { width: 100%; height: 100%; display: block; }
-.avatar .bg { fill: color-mix(in srgb, var(--r) 22%, var(--orca-card)); }
-.avatar .shirt { fill: var(--r); }
+.avatar .bg { fill: color-mix(in srgb, var(--a, var(--r)) 22%, var(--orca-card)); }
+.avatar .shirt { fill: var(--a, var(--r)); }
 .avatar .badge { position: absolute; right: -6px; bottom: -4px; min-width: 18px; height: 18px; padding: 0 3px; box-sizing: border-box; border-radius: 9px; background: var(--r); color: #111; font: 800 10px/18px var(--orca-font-mono); text-align: center; border: 2px solid var(--orca-card); }
-.card.working .avatar { border-style: dashed; border-color: var(--working); }
+.card.working .avatar { border-color: transparent; }
+.card.working .avatar::before { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px dashed var(--working); animation: spin 4s linear infinite; }
+.card.working.stalled .avatar::before { animation: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .card.working .avatar::before { animation: none; } }
 .card.need .avatar { border-color: var(--need); box-shadow: 0 0 12px var(--need); animation: pulse 1.2s infinite; }
 .top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; min-width: 0; }
 .role { font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--r) 22%, transparent); color: var(--r); flex: none; }

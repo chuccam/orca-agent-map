@@ -21,6 +21,29 @@ const MIN_GAP_MS = 5000
 const TRANSCRIPT_GAP_MS = 30000
 const TODAY_GAP_MS = 120000
 const TASK_RE =/\b([A-Z][A-Z0-9]{1,5}-[A-Za-z][A-Za-z0-9]{1,15})\b/
+const MAIL_RE = /^(?:Another Claude session sent a message:\n)?<cross-session-message [^>]*from-name="([^"]+)"/
+const NAME_FIELD: Record<string, string> = { 'ai-title': 'aiTitle', 'agent-name': 'agentName', 'custom-title': 'customTitle' }
+const CHUNK = 8 << 20
+
+export type Mail = { names: Set<string>; from: Set<string> }
+
+export function parseTranscript(text: string, mail: Mail): void {
+  for (const line of text.split('\n')) {
+    if (!/"(?:ai-title|agent-name|custom-title)"|cross-session-message/.test(line)) continue
+    let d: any
+    try {
+      d = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const name = d[NAME_FIELD[d.type]]
+    if (typeof name === 'string' && name.trim()) mail.names.add(name.trim())
+    const body =
+      d.type === 'user' ? d.message?.content : d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment.prompt : null
+    const from = typeof body === 'string' ? MAIL_RE.exec(body)?.[1] : undefined
+    if (from) mail.from.add(from)
+  }
+}
 
 export function parseRepoRoles(text: string): Record<string, string> {
   return Object.fromEntries(
@@ -54,7 +77,8 @@ export function parseStatus(lines: string[]): AgentStatus | null {
 export function buildMap(
   raw: RawAgent[],
   brainText: Map<string, string> = new Map(),
-  repoRoles: Record<string, string> = {}
+  repoRoles: Record<string, string> = {},
+  mail: Map<string, Mail> = new Map()
 ): AgentMap {
   const nodes: MapNode[] = raw.map((a, i) => {
     const title = a.title?.trim() || a.agent || 'agent'
@@ -100,6 +124,17 @@ export function buildMap(
         edges.push({ from: hub.id, to: b.id, kind: 'hub' })
   }
 
+  const pair = (a: string, b: string) => [a, b].sort().join('\n')
+  const linked = new Set(edges.map((e) => pair(e.from, e.to)))
+  for (const to of nodes)
+    for (const name of mail.get(to.id)?.from ?? []) {
+      const from = nodes.find((n) => n !== to && (n.title === name || mail.get(n.id)?.names.has(name)))
+      if (!from || linked.has(pair(from.id, to.id))) continue
+      linked.add(pair(from.id, to.id))
+      const [a, b] = from.tier <= to.tier ? [from, to] : [to, from]
+      edges.push({ from: a.id, to: b.id, kind: 'msg' })
+    }
+
   return {
     nodes,
     edges,
@@ -144,13 +179,68 @@ export function relativeIn(root: string, file: string, p = path): string | null 
   return rel && !rel.startsWith('..') && !p.isAbsolute(rel) ? rel.split(p.sep).join('/') : null
 }
 
-export function todayCost(json: any): number | null {
+export type Today = { cost: number | null; tokens: number | null }
+
+const NO_TODAY: Today = { cost: null, tokens: null }
+
+export function todayUsage(json: any): Today {
   const day = json?.daily?.[0]
-  return typeof day?.totalCost === 'number' ? day.totalCost : null
+  const num = (v: unknown) => (typeof v === 'number' ? v : null)
+  return { cost: num(day?.totalCost), tokens: num(day?.totalTokens) }
 }
 
-function readTodayCost(): Promise<number | null> {
-  if (!ccusage) return Promise.resolve(null)
+const identitiesDb = (): string =>
+  path.join(proc.env.ORCA_USER_DATA_PATH ?? path.join(home, '.config', 'orca'), 'agent-hooks', 'agent-identities.db')
+
+function claudeSessions(orcaSessionIds: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  if (!orcaSessionIds.length || !fs.existsSync(identitiesDb())) return out
+  try {
+    const { DatabaseSync } = proc.getBuiltinModule('node:sqlite')
+    const db = new DatabaseSync(identitiesDb(), { readOnly: true })
+    try {
+      const q = db.prepare("SELECT provider_session_id AS id FROM provider_links WHERE agent = 'claude' AND orca_session_id = ?")
+      for (const s of orcaSessionIds) out.set(s, q.all(s).map((r: any) => String(r.id)))
+    } finally {
+      db.close()
+    }
+  } catch {}
+  return out
+}
+
+function transcriptFile(claudeSessionId: string): string | null {
+  for (const dir of claudeDirs().split(',').filter(Boolean)) {
+    const projects = path.join(dir, 'projects')
+    for (const p of fs.readdirSync(projects)) {
+      const f = path.join(projects, p, `${claudeSessionId}.jsonl`)
+      if (fs.existsSync(f)) return f
+    }
+  }
+  return null
+}
+
+type Tail = Mail & { file: string; offset: number }
+
+async function readTail(t: Tail): Promise<void> {
+  const fh = await fs.promises.open(t.file, 'r')
+  try {
+    const { size } = await fh.stat()
+    if (size < t.offset) Object.assign(t, { offset: 0, names: new Set(), from: new Set() })
+    while (t.offset < size) {
+      const buf = new Uint8Array(Math.min(CHUNK, size - t.offset))
+      const { bytesRead } = await fh.read(buf, 0, buf.length, t.offset)
+      const end = buf.lastIndexOf(10, bytesRead - 1)
+      if (end < 0 && bytesRead < CHUNK) break
+      if (end >= 0) parseTranscript(new TextDecoder().decode(buf.subarray(0, end + 1)), t)
+      t.offset += end >= 0 ? end + 1 : bytesRead
+    }
+  } finally {
+    await fh.close()
+  }
+}
+
+function readToday(): Promise<Today> {
+  if (!ccusage) return Promise.resolve(NO_TODAY)
   const { execFile } = proc.getBuiltinModule('node:child_process')
   const d = new Date()
   const since = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
@@ -161,9 +251,9 @@ function readTodayCost(): Promise<number | null> {
       { maxBuffer: 16 << 20, shell: ccusage.endsWith('.cmd'), env: { ...proc.env, CLAUDE_CONFIG_DIR: claudeDirs() } },
       (err: Error | null, stdout: string) => {
         try {
-          resolve(err ? null : todayCost(JSON.parse(stdout)))
+          resolve(err ? NO_TODAY : todayUsage(JSON.parse(stdout)))
         } catch {
-          resolve(null)
+          resolve(NO_TODAY)
         }
       }
     )
@@ -295,8 +385,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   const outcomes = new Map<string, string>()
   const starts = new Map<string, Start>()
 
-  let today: number | null = null
+  let today: Today = NO_TODAY
   let todayAt = 0
+  const tails = new Map<string, Tail>()
   const statuses = new Map<string, { since: number; status: AgentStatus | null }>()
   const transcripts = new Map<string, { at: number; activeAt: number | null; text: string }>()
   const readStatus = async (n: MapNode): Promise<AgentStatus | null> => {
@@ -338,10 +429,36 @@ export default function activate(orca: OrcaWorkerApi): void {
           if (text) brainText.set(n.id, text)
         })
     )
-    const map = buildMap(raw, brainText, repoRoles)
+    const links = claudeSessions(raw.flatMap((a) => (a.sessionId ? [a.sessionId] : [])))
+    const mail = new Map<string, Mail>()
+    await Promise.all(
+      buildMap(raw, new Map(), repoRoles).nodes.map(async (n) => {
+        const m: Mail = { names: new Set(), from: new Set() }
+        for (const id of links.get(sessionOf.get(n.terminalId) ?? '') ?? []) {
+          let t = tails.get(id)
+          if (!t) {
+            const file = transcriptFile(id)
+            if (!file) continue
+            t = { file, offset: 0, names: new Set(), from: new Set() }
+            tails.set(id, t)
+          }
+          try {
+            await readTail(t)
+          } catch (e) {
+            orca.log(`transcript ${id}: ${String(e)}`)
+          }
+          t.names.forEach((x) => m.names.add(x))
+          t.from.forEach((x) => m.from.add(x))
+        }
+        mail.set(n.id, m)
+      })
+    )
+    const map = buildMap(raw, brainText, repoRoles, mail)
     await Promise.all(map.nodes.map(async (n) => (n.status = await readStatus(n))))
     const open = new Set(raw.map((a) => a.terminalId))
     for (const cache of [starts, statuses, outcomes, transcripts]) for (const id of cache.keys()) if (!open.has(id)) cache.delete(id)
+    const linkedIds = new Set([...links.values()].flat())
+    for (const id of tails.keys()) if (!linkedIds.has(id)) tails.delete(id)
     const { working, need, done } = map.counts
     await orca.host.call('statusBar.update', {
       id: 'agents',
@@ -350,13 +467,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
     if (Date.now() - todayAt > TODAY_GAP_MS) {
       todayAt = Date.now()
-      readTodayCost().then((v) => {
-        if (v === today) return
+      readToday().then((v) => {
+        if (v.cost === today.cost && v.tokens === today.tokens) return
         today = v
         schedule()
       })
     }
-    map.today = today
+    map.today = today.cost
+    map.todayTokens = today.tokens
     return map
   }
 

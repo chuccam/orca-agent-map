@@ -10,12 +10,13 @@ const prefs = (() => {
   }
 })()
 let filter = prefs.filter ?? 'all'
+let pinned = new Set(prefs.pinned ?? [])
 let query = ''
 const search = document.getElementById('q')
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS, JSON.stringify({ filter, zoom, lang, bell, compact }))
+    localStorage.setItem(PREFS, JSON.stringify({ filter, zoom, lang, bell, compact, pinned: [...pinned] }))
   } catch {}
 }
 
@@ -49,11 +50,15 @@ const STR = {
     noMatch: 'Không agent nào khớp bộ lọc. Esc để xoá.',
     none: 'Không có agent nào đang mở.',
     search: 'Tìm task, tên, repo…  ( / )',
-    keys: '/ tìm · mũi tên di chuyển · Enter mở terminal · Shift+click xem nhanh terminal · Esc xoá lọc',
+    keys: '/ tìm · mũi tên di chuyển · Enter mở terminal · Shift+click xem nhanh terminal · chuột phải ghim lên Top agent · Esc xoá lọc',
     termOpen: 'Mở terminal',
     termImage: '[ảnh — Mở terminal để xem]',
     today: 'hôm nay',
     todayTitle: 'Chi phí Claude từ 0h hôm nay, mọi phiên kể cả đã đóng và sub-agent, tính bằng ccusage từ log ~/.claude',
+    tokens: 'token',
+    barShow: 'Hiện thanh bộ đếm và tìm kiếm',
+    unpin: 'Chuột phải để bỏ ghim khỏi Top agent',
+    tokensTitle: 'Tổng token Claude từ 0h hôm nay (input + output + cache write + cache read), mọi phiên kể cả sub-agent, theo ccusage',
     ctxTitle: 'Mức dùng context window',
     subs: 'sub-agent',
     peekMore: 'Shift+click để xem đầy đủ',
@@ -81,11 +86,15 @@ const STR = {
     noMatch: 'No agent matches the filter. Esc to clear.',
     none: 'No agents open.',
     search: 'Search task, name, repo…  ( / )',
-    keys: '/ search · arrows move · Enter opens terminal · Shift+click peeks the terminal · Esc clears filters',
+    keys: '/ search · arrows move · Enter opens terminal · Shift+click peeks the terminal · right-click pins to Top agent · Esc clears filters',
     termOpen: 'Open terminal',
     termImage: '[image — open the terminal to see it]',
     today: 'today',
     todayTitle: 'Claude spend since midnight across every session, closed ones and sub-agents included, computed by ccusage from the ~/.claude logs',
+    tokens: 'tokens',
+    barShow: 'Show the counts and search bar',
+    unpin: 'Right-click to unpin from Top agent',
+    tokensTitle: 'Claude tokens since midnight (input + output + cache write + cache read) across every session, sub-agents included, from ccusage',
     ctxTitle: 'Context window used',
     subs: 'sub-agents',
     peekMore: 'Shift+click for the full text',
@@ -182,9 +191,30 @@ function hash(s) {
   return Math.abs(h)
 }
 
+let repoHue = new Map()
+
+function fnv(s) {
+  let h = 0x811c9dc5
+  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193)
+  return h >>> 0
+}
+
+function assignHues(repos) {
+  const near = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) < 360 / Math.max(6, repos.length) / 1.5
+  const next = new Map()
+  for (const r of [...new Set(repos)].sort()) {
+    let hue = fnv(r) % 360
+    for (let i = 0; i < 12 && [...next.values()].some((x) => near(x, hue)); i++) hue = (hue + 137) % 360
+    next.set(r, hue)
+  }
+  repoHue = next
+}
+
 function avatar(n) {
   const h = hash(n.title)
   const box = el('div', 'avatar')
+  box.style.setProperty('--a', `hsl(${repoHue.get(n.repo) ?? 0} 65% 60%)`)
+  box.title = n.repo
   box.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">
     <circle cx="20" cy="20" r="19" class="bg"/>
     <path d="M7 40 C7 29 13 25 20 25 C27 25 33 29 33 40 Z" class="shirt"/>
@@ -297,6 +327,19 @@ function card(n) {
   if (msg) body.append(el('div', 'msg', msg.slice(0, 240)))
   body.append(meta)
   b.append(avatar(n), body)
+  if (pinned.has(n.id)) {
+    const pin = el('span', 'pin')
+    pin.title = t.unpin
+    pin.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M16 3l5 5-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z"/></svg>'
+    top.prepend(pin)
+  }
+  b.addEventListener('contextmenu', (e) => {
+    e.preventDefault()
+    pinned.has(n.id) ? pinned.delete(n.id) : pinned.add(n.id)
+    savePrefs()
+    hidePeek()
+    render()
+  })
   b.addEventListener('click', (e) => {
     markSeen([n])
     if (e.shiftKey && n.terminalId) {
@@ -397,6 +440,15 @@ function hidePeek() {
 peek.addEventListener('mouseleave', hidePeek)
 
 function render() {
+  assignHues(map.nodes.map((n) => n.repo))
+  const pill = document.getElementById('showBar')
+  pill.title = t.barShow
+  pill.replaceChildren(
+    ...(map.counts.need ? [el('span', 'need', `${map.counts.need} ${t.stat.need}`)] : []),
+    el('span', 'working', `${map.counts.working} ${t.stat.working}`),
+    ...(map.today != null ? [el('span', null, `$${map.today.toFixed(2)}`)] : []),
+    el('i')
+  )
   const { working, need, done, failed } = map.counts
   const counts = document.getElementById('counts')
   counts.replaceChildren(
@@ -415,6 +467,13 @@ function render() {
     counts.append(c)
   }
   if (map.today != null) costTile(map.today, t.today, t.todayTitle)
+  if (map.todayTokens != null) {
+    const c = el('span', 'stat cost')
+    c.title = t.tokensTitle
+    const v = map.todayTokens
+    c.append(el('b', null, v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}k`), el('span', null, t.tokens))
+    counts.append(c)
+  }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const nodes = map.nodes
     .filter((n) => (MATCH[filter] ?? MATCH.all)(n) && words.every((w) => haystack(n).includes(w)))
@@ -425,10 +484,15 @@ function render() {
         (a.taskId ?? '~').localeCompare(b.taskId ?? '~') ||
         b.since - a.since
     )
+  if (map.nodes.length && [...pinned].some((id) => !map.nodes.some((n) => n.id === id))) {
+    pinned = new Set(map.nodes.filter((n) => pinned.has(n.id)).map((n) => n.id))
+    savePrefs()
+  }
+  const lane = (n) => (pinned.has(n.id) ? 0 : n.tier)
   for (const sec of board.querySelectorAll('section')) {
     const tier = Number(sec.dataset.tier)
     const row = sec.querySelector('.row')
-    const mine = nodes.filter((n) => n.tier === tier)
+    const mine = nodes.filter((n) => lane(n) === tier).sort((a, b) => (tier ? 0 : a.tier - b.tier))
     row.replaceChildren(...mine.map(card))
     sec.querySelector('h2 em').textContent = mine.length
     sec.hidden = mine.length === 0
@@ -449,15 +513,18 @@ function drawWires() {
     if (!a || !b) continue
     const ra = a.getBoundingClientRect()
     const rb = b.getBoundingClientRect()
-    const x1 = (ra.left + ra.width / 2 - base.left) / k
-    const y1 = (ra.bottom - base.top) / k
-    const x2 = (rb.left + rb.width / 2 - base.left) / k
-    const y2 = (rb.top - base.top) / k
+    const side = ra.bottom > rb.top && rb.bottom > ra.top
+    const [l, r] = ra.left < rb.left ? [ra, rb] : [rb, ra]
+    const x1 = ((side ? l.right : ra.left + ra.width / 2) - base.left) / k
+    const y1 = ((side ? l.top + l.height / 2 : ra.bottom) - base.top) / k
+    const x2 = ((side ? r.left : rb.left + rb.width / 2) - base.left) / k
+    const y2 = ((side ? r.top + r.height / 2 : rb.top) - base.top) / k
     const dy = Math.max(20, (y2 - y1) / 2)
+    const dx = (x2 - x1) / 2
     const ns = 'http://www.w3.org/2000/svg'
     const g = document.createElementNS(ns, 'g')
     const p = document.createElementNS(ns, 'path')
-    p.setAttribute('d', `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`)
+    p.setAttribute('d', side ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`)
     const live = !a.classList.contains('done') || !b.classList.contains('done')
     g.setAttribute('class', live ? `${e.kind} live` : e.kind)
     g.style.setProperty('--c', `var(--${b.dataset.role})`)
@@ -470,7 +537,7 @@ function drawWires() {
       c.setAttribute('r', 4)
       return c
     }
-    g.append(p, dot(x1, y1 + 4), dot(x2, y2 - 4))
+    g.append(p, side ? dot(x1 + 4, y1) : dot(x1, y1 + 4), side ? dot(x2 - 4, y2) : dot(x2, y2 - 4))
     wires.append(g)
   }
 }
@@ -525,6 +592,25 @@ document.getElementById('lang').addEventListener('click', () => {
   applyLang()
   render()
 })
+const header = document.querySelector('header')
+const showBar = document.getElementById('showBar')
+let atTop = true
+let openedAt = 0
+const floatBar = (on) => {
+  header.classList.toggle('float', on)
+  showBar.hidden = atTop || on
+  openedAt = scrollY
+}
+showBar.addEventListener('click', () => floatBar(true))
+search.addEventListener('focus', () => atTop || floatBar(true))
+addEventListener('scroll', () => {
+  if (header.classList.contains('float') && Math.abs(scrollY - openedAt) > 80 && document.activeElement !== search) floatBar(false)
+}, { passive: true })
+new IntersectionObserver(([e]) => {
+  atTop = e.isIntersecting
+  floatBar(false)
+}).observe(document.getElementById('top'))
+floatBar(false)
 applyLang()
 if (prefs.zoom) setZoom(prefs.zoom)
 addEventListener(
