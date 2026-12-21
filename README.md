@@ -2,6 +2,8 @@
 
 An [Orca](https://onorca.dev) plugin that puts every coding agent across your workspaces on one map, so you can run many agents without opening each terminal.
 
+![Agent Map](docs/demo.png)
+
 - **Who needs you, and for how long.** Needs-you cards glow and sort oldest wait first.
 - **Who is stuck.** A running agent with no activity for 10 minutes gets a dashed amber border and a `quiet 12m` chip.
 - **What each one finished.** The card shows the last message; hover shows the first lines, with markdown tables rendered as tables.
