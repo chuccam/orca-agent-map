@@ -484,8 +484,8 @@ function render() {
         (a.taskId ?? '~').localeCompare(b.taskId ?? '~') ||
         b.since - a.since
     )
-  if (map.nodes.length && [...pinned].some((id) => !map.nodes.some((n) => n.id === id))) {
-    pinned = new Set(map.nodes.filter((n) => pinned.has(n.id)).map((n) => n.id))
+  if (map.terminals && [...pinned].some((id) => !map.terminals.includes(id))) {
+    pinned = new Set([...pinned].filter((id) => map.terminals.includes(id)))
     savePrefs()
   }
   const lane = (n) => (pinned.has(n.id) ? 0 : n.tier)

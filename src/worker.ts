@@ -18,6 +18,7 @@ export type RawAgent = {
 
 const ROLE_TIER: Record<string, number> = { BRAIN: 0, DEV: 1, REVIEW: 1, RELEASE: 1, QA: 2 }
 const MIN_GAP_MS = 5000
+const POLL_MS = 10000
 const TRANSCRIPT_GAP_MS = 30000
 const TODAY_GAP_MS = 120000
 const TASK_RE =/\b([A-Z][A-Z0-9]{1,5}-[A-Za-z][A-Za-z0-9]{1,15})\b/
@@ -286,14 +287,14 @@ type CliAgent = {
   sessionId: string
 }
 
-async function cliAgents(orca: OrcaWorkerApi): Promise<CliAgent[]> {
+async function cliAgents(orca: OrcaWorkerApi): Promise<{ agents: CliAgent[]; terminals: string[] | null }> {
   try {
     const [{ agents }, { terminals }] = await Promise.all([
       orcaJson(['agent', 'list']),
       orcaJson(['terminal', 'list'])
     ])
     const byPane = new Map<string, string>(terminals.map((t: any) => [`${t.tabId}:${t.leafId}`, t.handle]))
-    return agents
+    const list: CliAgent[] = agents
       .filter((a: any) => a.kind === 'terminal' && byPane.has(a.paneKey))
       .map((a: any) => ({
         terminalId: byPane.get(a.paneKey),
@@ -307,9 +308,10 @@ async function cliAgents(orca: OrcaWorkerApi): Promise<CliAgent[]> {
         message: a.lastAssistantMessage,
         sessionId: a.orcaSessionId
       }))
+    return { agents: list, terminals: [...byPane.values()] }
   } catch (e) {
     orca.log(`orca cli: ${String(e)}`)
-    return []
+    return { agents: [], terminals: null }
   }
 }
 
@@ -326,8 +328,8 @@ async function collect(
   orca: OrcaWorkerApi,
   outcomes: Map<string, string>,
   starts: Map<string, Start>
-): Promise<RawAgent[]> {
-  const [{ workspaces }, cli] = await Promise.all([
+): Promise<{ raw: RawAgent[]; terminals: string[] | null }> {
+  const [{ workspaces }, { agents: cli, terminals }] = await Promise.all([
     orca.host.call('workspace.list', { includeStatus: true }),
     cliAgents(orca)
   ])
@@ -377,7 +379,7 @@ async function collect(
         workspace: w?.name ?? c.workspace
       }
     })
-  return [...lists.flat(), ...unmounted]
+  return { raw: [...lists.flat(), ...unmounted], terminals }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -386,6 +388,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const starts = new Map<string, Start>()
 
   let today: Today = NO_TODAY
+  let posted = ''
   let todayAt = 0
   const tails = new Map<string, Tail>()
   const statuses = new Map<string, { since: number; status: AgentStatus | null }>()
@@ -405,7 +408,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   const refresh = async (): Promise<AgentMap> => {
-    const raw = await collect(orca, outcomes, starts)
+    const { raw, terminals } = await collect(orca, outcomes, starts)
     const repoRoles = parseRepoRoles(String((await orca.settings.get('repoRoles')) ?? ''))
     const brainText = new Map<string, string>()
     const sessionOf = new Map(raw.map((a) => [a.terminalId, a.sessionId]))
@@ -475,6 +478,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     map.today = today.cost
     map.todayTokens = today.tokens
+    map.terminals = terminals
     return map
   }
 
@@ -484,7 +488,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     timer = setTimeout(() => {
       last = Date.now()
       refresh()
-        .then((map) => orca.panels.post('map.changed', map))
+        .then((map) => {
+          const json = JSON.stringify(map)
+          if (json === posted) return
+          posted = json
+          return orca.panels.post('map.changed', map)
+        })
         .catch((e) => orca.log(`refresh: ${String(e)}`))
         .finally(() => (timer = undefined))
     }, Math.max(300, last + MIN_GAP_MS - Date.now()))
@@ -534,5 +543,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.events.on('workspace.created', schedule)
   orca.events.on('workspace.removed', schedule)
+  setInterval(schedule, POLL_MS)
   schedule()
 }

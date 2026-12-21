@@ -29,6 +29,7 @@ export type AgentMap = {
   counts: { working: number; need: number; done: number; failed: number }
   today?: number | null
   todayTokens?: number | null
+  terminals?: string[] | null
 }
 
 declare module 'orca' {
