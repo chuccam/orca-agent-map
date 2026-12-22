@@ -61,6 +61,9 @@ export function parseRepoRoles(text: string): Record<string, string> {
   )
 }
 
+const rawAgentId = (a: RawAgent, i: number): string =>
+  a.terminalId ?? (a.sessionId ? `session:${a.sessionId}` : `${a.workspaceId}#${i}`)
+
 function roleOf(title: string, repo: string, repoRoles: Record<string, string>): string {
   const m = /^(QA|DEV|REVIEW|BRAIN|RELEASE)\b/i.exec(title)
   return m ? m[1].toUpperCase() : (repoRoles[repo] ?? 'DEV')
@@ -89,7 +92,7 @@ export function buildMap(
     const title = a.title?.trim() || a.agent || 'agent'
     const role = roleOf(title, a.repo, repoRoles)
     return {
-      id: a.terminalId ?? `${a.workspaceId}#${i}`,
+      id: rawAgentId(a, i),
       terminalId: a.terminalId,
       workspaceId: a.workspaceId,
       repo: a.repo,
@@ -280,7 +283,7 @@ function orcaJson(args: string[]): Promise<any> {
 }
 
 type CliAgent = {
-  terminalId: string
+  terminalId: string | null
   title: string | null
   agent: string | null
   state: AgentState
@@ -289,7 +292,7 @@ type CliAgent = {
   repo: string
   workspace: string
   message: string | null
-  sessionId: string
+  sessionId: string | null
 }
 
 async function cliAgents(orca: OrcaWorkerApi): Promise<{ agents: CliAgent[]; terminals: string[] | null }> {
@@ -299,10 +302,13 @@ async function cliAgents(orca: OrcaWorkerApi): Promise<{ agents: CliAgent[]; ter
       orcaJson(['terminal', 'list'])
     ])
     const byPane = new Map<string, string>(terminals.map((t: any) => [`${t.tabId}:${t.leafId}`, t.handle]))
-    const list: CliAgent[] = agents
-      .filter((a: any) => a.kind === 'terminal' && byPane.has(a.paneKey))
-      .map((a: any) => ({
-        terminalId: byPane.get(a.paneKey),
+    const list: CliAgent[] = agents.flatMap((a: any): CliAgent[] => {
+      const sessionId = typeof a.orcaSessionId === 'string' ? a.orcaSessionId : null
+      const chat = a.kind === 'chat' && sessionId !== null
+      const terminalId = a.kind === 'terminal' ? byPane.get(a.paneKey) ?? null : null
+      if (!chat && !terminalId) return []
+      return [{
+        terminalId,
         title: a.title,
         agent: a.agent,
         state: a.state,
@@ -311,8 +317,9 @@ async function cliAgents(orca: OrcaWorkerApi): Promise<{ agents: CliAgent[]; ter
         repo: a.repo,
         workspace: a.workspace,
         message: a.lastAssistantMessage,
-        sessionId: a.orcaSessionId
-      }))
+        sessionId
+      }]
+    })
     return { agents: list, terminals: [...byPane.values()] }
   } catch (e) {
     orca.log(`orca cli: ${String(e)}`)
@@ -338,7 +345,7 @@ async function collect(
     orca.host.call('workspace.list', { includeStatus: true }),
     cliAgents(orca)
   ])
-  const byTerminal = new Map(cli.map((a) => [a.terminalId, a]))
+  const byTerminal = new Map(cli.flatMap((a) => a.terminalId ? [[a.terminalId, a] as const] : []))
   const live = workspaces.filter((w) => !w.status || w.status.terminalCount > 0)
   const lists = await Promise.all(
     live.map(async (w) => {
@@ -351,7 +358,7 @@ async function collect(
             title: c?.title || a.title,
             message: c?.message ?? null,
             activeAt: c?.updatedAt ?? null,
-            sessionId: c?.sessionId ?? null,
+            sessionId: c?.sessionId ?? a.sessionId ?? null,
             outcome: a.terminalId ? outcomes.get(a.terminalId) : null,
             workspaceId: w.id,
             repo: w.project ?? w.name,
@@ -364,9 +371,10 @@ async function collect(
       }
     })
   )
-  const seen = new Set(lists.flat().map((a) => a.terminalId))
+  const seenTerminals = new Set(lists.flat().flatMap((a) => a.terminalId ? [a.terminalId] : []))
+  const seenSessions = new Set(lists.flat().flatMap((a) => a.sessionId ? [a.sessionId] : []))
   const unmounted = cli
-    .filter((c) => !seen.has(c.terminalId))
+    .filter((c) => c.terminalId ? !seenTerminals.has(c.terminalId) : !!c.sessionId && !seenSessions.has(c.sessionId))
     .map((c) => {
       const w = workspaces.find((x) => x.path === c.path)
       return {
@@ -374,11 +382,11 @@ async function collect(
         title: c.title,
         agent: c.agent,
         state: c.state,
-        stateStartedAt: stableSince(starts, c.terminalId, c.state, c.updatedAt),
+        stateStartedAt: stableSince(starts, c.terminalId ?? `session:${c.sessionId}`, c.state, c.updatedAt),
         message: c.message,
         activeAt: c.updatedAt,
         sessionId: c.sessionId,
-        outcome: outcomes.get(c.terminalId) ?? null,
+        outcome: c.terminalId ? outcomes.get(c.terminalId) ?? null : null,
         workspaceId: w?.id ?? c.path,
         repo: w?.project ?? c.repo,
         workspace: w?.name ?? c.workspace
@@ -414,13 +422,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const refresh = async (): Promise<AgentMap> => {
     const { raw, terminals } = await collect(orca, outcomes, starts)
     const repoRoles = parseRepoRoles(String((await orca.settings.get('repoRoles')) ?? ''))
-    const sessionOf = new Map(raw.map((a) => [a.terminalId, a.sessionId]))
+    const draft = buildMap(raw, repoRoles)
+    const sessionOf = new Map(draft.nodes.map((n, i) => [n.id, raw[i].sessionId]))
     const links = claudeSessions(raw.flatMap((a) => (a.sessionId ? [a.sessionId] : [])))
     const mail = new Map<string, Mail>()
     await Promise.all(
-      buildMap(raw, repoRoles).nodes.map(async (n) => {
+      draft.nodes.map(async (n) => {
         const m = newMail()
-        for (const id of links.get(sessionOf.get(n.terminalId) ?? '') ?? []) {
+        for (const id of links.get(sessionOf.get(n.id) ?? '') ?? []) {
           let t = tails.get(id)
           if (!t) {
             const file = transcriptFile(id)
@@ -442,7 +451,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     )
     const map = buildMap(raw, repoRoles, mail)
     await Promise.all(map.nodes.map(async (n) => (n.status = await readStatus(n))))
-    const open = new Set(raw.map((a) => a.terminalId))
+    const open = new Set(raw.flatMap((a) => a.terminalId ? [a.terminalId] : a.sessionId ? [`session:${a.sessionId}`] : []))
     for (const cache of [starts, statuses, outcomes]) for (const id of cache.keys()) if (!open.has(id)) cache.delete(id)
     const linkedIds = new Set([...links.values()].flat())
     for (const id of tails.keys()) if (!linkedIds.has(id)) tails.delete(id)
@@ -517,7 +526,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
   orca.commands.register('agent-map.show', async () => {
-    if (!(await openTab())) await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })
+    if (await openTab()) return
+    try {
+      await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })
+    } catch (e) {
+      orca.log(`show panel: ${String(e)}`)
+      return 'Agent Map cannot open the sidebar from this view. Switch to a workspace view, or set Main-area tab file in Settings → Plugins → Agent Map.'
+    }
   })
   orca.settings.onDidChange(({ key }) => {
     if (key === 'mapFile') openTab().catch((e) => orca.log(`open tab: ${String(e)}`))
