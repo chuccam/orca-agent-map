@@ -20,6 +20,7 @@ html.light { --working: #16a34a; --need: #d97706; --BRAIN: #9333ea; --DEV: #2563
 body { margin: 0; padding: 14px; font-size: 14px; }
 
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+header[hidden] { display: none; }
 header.float { animation: drop .18s ease-out; position: fixed; top: 0; left: 0; right: 0; z-index: 20; margin: 0; padding: 10px 14px; background: var(--orca-background); border-bottom: 1px solid var(--orca-border); box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
 #showBar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 21; display: flex; align-items: center; gap: 12px; padding: 6px 12px 6px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--BRAIN) 30%, var(--orca-border)); background: color-mix(in srgb, var(--orca-card) 75%, transparent); backdrop-filter: blur(10px); color: var(--orca-foreground); font: 600 12px var(--orca-font-sans); cursor: pointer; box-shadow: 0 8px 24px -8px rgb(0 0 0 / .5); transition: border-color .15s, box-shadow .15s; }
 #showBar[hidden] { display: none; }
@@ -209,8 +210,9 @@ h2 em { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 6px
 .usage .ctx.warm { --k: var(--need); }
 .usage .ctx.hot { --k: var(--failed); }
 .usage .subs { color: var(--DEV); }
-#bell { display: flex; align-items: center; }
+#bell, #hideBar { display: flex; align-items: center; }
 #bell.off { opacity: .5; }
+#hideBar[aria-pressed="true"] { color: var(--BRAIN); background: color-mix(in srgb, var(--BRAIN) 18%, transparent); }
 .card.ring { animation: ring 1s ease-out 3; }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 var(--s); } 100% { box-shadow: 0 0 0 14px transparent; } }
 body.compact .usage, body.compact .msg, body.compact .repo { display: none; }

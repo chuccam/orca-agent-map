@@ -16,7 +16,7 @@ const search = document.getElementById('q')
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS, JSON.stringify({ filter, zoom, lang, bell, compact, pinned: [...pinned] }))
+    localStorage.setItem(PREFS, JSON.stringify({ filter, zoom, lang, bell, compact, barHidden, pinned: [...pinned] }))
   } catch {}
 }
 
@@ -57,6 +57,8 @@ const STR = {
     todayTitle: 'Chi phí Claude từ 0h hôm nay, mọi phiên kể cả đã đóng và sub-agent, tính bằng ccusage từ log ~/.claude',
     tokens: 'token',
     barShow: 'Hiện thanh bộ đếm và tìm kiếm',
+    barHide: 'Luôn ẩn thanh này, chỉ để lại nút nhỏ ở trên cùng',
+    barKeep: 'Đang luôn ẩn. Bấm để giữ thanh này luôn hiện',
     unpin: 'Chuột phải để bỏ ghim khỏi Top agent',
     tokensTitle: 'Tổng token Claude từ 0h hôm nay (input + output + cache write + cache read), mọi phiên kể cả sub-agent, theo ccusage',
     ctxTitle: 'Mức dùng context window',
@@ -93,6 +95,8 @@ const STR = {
     todayTitle: 'Claude spend since midnight across every session, closed ones and sub-agents included, computed by ccusage from the ~/.claude logs',
     tokens: 'tokens',
     barShow: 'Show the counts and search bar',
+    barHide: 'Always hide this bar, leaving a small pill at the top',
+    barKeep: 'Always hidden. Click to keep this bar visible',
     unpin: 'Right-click to unpin from Top agent',
     tokensTitle: 'Claude tokens since midnight (input + output + cache write + cache read) across every session, sub-agents included, from ccusage',
     ctxTitle: 'Context window used',
@@ -118,6 +122,7 @@ const STR = {
 }
 let bell = prefs.bell ?? true
 let compact = prefs.compact ?? false
+let barHidden = prefs.barHidden ?? false
 let lang = prefs.lang ?? (String(orca.locale ?? '').startsWith('vi') ? 'vi' : 'en')
 let t = STR[lang] ?? STR.en
 
@@ -141,6 +146,10 @@ function applyLang() {
   bellBtn.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>${bell ? '' : '<path d="M3 3l18 18"/>'}</svg>`
   bellBtn.classList.toggle('off', !bell)
   bellBtn.title = bell ? t.bellOn : t.bellOff
+  const hideBtn = document.getElementById('hideBar')
+  hideBtn.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/><path d="${barHidden ? 'm9 14 3 3 3-3' : 'm9 17 3-3 3 3'}"/></svg>`
+  hideBtn.setAttribute('aria-pressed', barHidden)
+  hideBtn.title = hideBtn.ariaLabel = barHidden ? t.barKeep : t.barHide
 }
 
 let audio
@@ -598,11 +607,19 @@ let atTop = true
 let openedAt = 0
 const floatBar = (on) => {
   header.classList.toggle('float', on)
-  showBar.hidden = atTop || on
+  header.hidden = barHidden && !on
+  showBar.hidden = on || (atTop && !barHidden)
   openedAt = scrollY
 }
 showBar.addEventListener('click', () => floatBar(true))
-search.addEventListener('focus', () => atTop || floatBar(true))
+document.getElementById('hideBar').addEventListener('click', () => {
+  barHidden = !barHidden
+  savePrefs()
+  applyLang()
+  floatBar(!barHidden && !atTop)
+})
+board.addEventListener('pointerdown', () => barHidden && floatBar(false))
+search.addEventListener('focus', () => (atTop && !barHidden) || floatBar(true))
 addEventListener('scroll', () => {
   if (header.classList.contains('float') && Math.abs(scrollY - openedAt) > 80 && document.activeElement !== search) floatBar(false)
 }, { passive: true })
@@ -749,11 +766,13 @@ addEventListener('keydown', (e) => {
       render()
     }
     search.blur()
+    if (barHidden) floatBar(false)
     return
   }
   if (e.target === search) return
   if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
     e.preventDefault()
+    if (barHidden) floatBar(true)
     search.focus()
     return
   }

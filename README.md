@@ -13,7 +13,7 @@ An [Orca](https://onorca.dev) plugin that puts every coding agent across your wo
 - **Today's spend.** If [ccusage](https://github.com/ryoppippi/ccusage) is installed (PATH or `~/.bun/bin`), a `today` tile shows Claude spend and a `tokens` tile the token total since midnight across every session, closed ones and sub-agents included (re-read every 2 minutes). The open-sessions tile only shows when it differs.
 - **Task links.** Agents whose tab titles share a task ID (`ABC-SomeTask`) are wired by lane. A task also hangs (dotted) under every brain/orchestrator session whose transcript mentions that ID. Claude sessions that sent each other a message (`SendMessage`) are wired too, matched by the sender's name, read from the Claude transcripts.
 - **Terminal peek.** Shift+click a card: its latest output, live, with an input that sends a line + Enter. Click a card to jump to its terminal.
-- Search (`/`), status filters, compact / full view, zoom (Ctrl + wheel), Vietnamese / English.
+- Search (`/`), status filters, compact / full view, always-hidden header, zoom (Ctrl + wheel), Vietnamese / English.
 
 ## Lanes
 
