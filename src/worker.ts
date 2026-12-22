@@ -19,18 +19,20 @@ export type RawAgent = {
 const ROLE_TIER: Record<string, number> = { BRAIN: 0, DEV: 1, REVIEW: 1, RELEASE: 1, QA: 2 }
 const MIN_GAP_MS = 5000
 const POLL_MS = 10000
-const TRANSCRIPT_GAP_MS = 30000
 const TODAY_GAP_MS = 120000
 const TASK_RE =/\b([A-Z][A-Z0-9]{1,5}-[A-Za-z][A-Za-z0-9]{1,15})\b/
 const MAIL_RE = /^(?:Another Claude session sent a message:\n)?<cross-session-message [^>]*from-name="([^"]+)"/
 const NAME_FIELD: Record<string, string> = { 'ai-title': 'aiTitle', 'agent-name': 'agentName', 'custom-title': 'customTitle' }
+const LAUNCH_RE = /(?:^|[\n;&|(]\s*)orca agent launch\s+(?!--help)/
 const CHUNK = 8 << 20
 
-export type Mail = { names: Set<string>; from: Set<string> }
+export type Mail = { names: Set<string>; from: Set<string>; launches: Set<string> }
+
+export const newMail = (): Mail => ({ names: new Set(), from: new Set(), launches: new Set() })
 
 export function parseTranscript(text: string, mail: Mail): void {
   for (const line of text.split('\n')) {
-    if (!/"(?:ai-title|agent-name|custom-title)"|cross-session-message/.test(line)) continue
+    if (!/"(?:ai-title|agent-name|custom-title)"|cross-session-message|orca agent launch/.test(line)) continue
     let d: any
     try {
       d = JSON.parse(line)
@@ -43,6 +45,9 @@ export function parseTranscript(text: string, mail: Mail): void {
       d.type === 'user' ? d.message?.content : d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment.prompt : null
     const from = typeof body === 'string' ? MAIL_RE.exec(body)?.[1] : undefined
     if (from) mail.from.add(from)
+    if (d.type === 'assistant' && Array.isArray(d.message?.content))
+      for (const c of d.message.content)
+        if (c.type === 'tool_use' && LAUNCH_RE.test(c.input?.command ?? '')) mail.launches.add(c.input.command)
   }
 }
 
@@ -77,7 +82,6 @@ export function parseStatus(lines: string[]): AgentStatus | null {
 
 export function buildMap(
   raw: RawAgent[],
-  brainText: Map<string, string> = new Map(),
   repoRoles: Record<string, string> = {},
   mail: Map<string, Mail> = new Map()
 ): AgentMap {
@@ -110,10 +114,11 @@ export function buildMap(
     if (!n.taskId) continue
     groups.set(n.taskId, [...(groups.get(n.taskId) ?? []), n])
   }
-  const brains = nodes.filter((n) => n.tier === 0 && !n.taskId && brainText.has(n.id))
+  const brains = nodes.filter((n) => n.tier === 0 && !n.taskId)
 
   for (const [taskId, group] of groups) {
-    const hubs = brains.filter((b) => brainText.get(b.id)?.includes(taskId))
+    const idRe = new RegExp(`\\b${taskId}\\b`, 'i')
+    const hubs = brains.filter((b) => [...(mail.get(b.id)?.launches ?? [])].some((cmd) => idRe.test(cmd)))
     const tiers = [...new Set(group.map((n) => n.tier))].sort()
     for (let t = 0; t + 1 < tiers.length; t++) {
       for (const a of group.filter((n) => n.tier === tiers[t]))
@@ -226,7 +231,7 @@ async function readTail(t: Tail): Promise<void> {
   const fh = await fs.promises.open(t.file, 'r')
   try {
     const { size } = await fh.stat()
-    if (size < t.offset) Object.assign(t, { offset: 0, names: new Set(), from: new Set() })
+    if (size < t.offset) Object.assign(t, { offset: 0, ...newMail() })
     while (t.offset < size) {
       const buf = new Uint8Array(Math.min(CHUNK, size - t.offset))
       const { bytesRead } = await fh.read(buf, 0, buf.length, t.offset)
@@ -392,7 +397,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   let todayAt = 0
   const tails = new Map<string, Tail>()
   const statuses = new Map<string, { since: number; status: AgentStatus | null }>()
-  const transcripts = new Map<string, { at: number; activeAt: number | null; text: string }>()
   const readStatus = async (n: MapNode): Promise<AgentStatus | null> => {
     if (!n.terminalId) return null
     const cached = statuses.get(n.terminalId)
@@ -410,40 +414,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   const refresh = async (): Promise<AgentMap> => {
     const { raw, terminals } = await collect(orca, outcomes, starts)
     const repoRoles = parseRepoRoles(String((await orca.settings.get('repoRoles')) ?? ''))
-    const brainText = new Map<string, string>()
     const sessionOf = new Map(raw.map((a) => [a.terminalId, a.sessionId]))
-    await Promise.all(
-      buildMap(raw, new Map(), repoRoles)
-        .nodes.filter((n) => n.tier === 0 && !n.taskId && n.terminalId)
-        .map(async (n) => {
-          const sessionId = sessionOf.get(n.terminalId)
-          const cached = transcripts.get(n.id)
-          const fresh = cached && (cached.activeAt === n.activeAt || Date.now() - cached.at < TRANSCRIPT_GAP_MS)
-          if (sessionId && !fresh) {
-            try {
-              const { entries } = await orcaJson(['agent', 'read', sessionId, '--limit', '100'])
-              const text = entries.map((e: any) => e.text ?? '').join('\n')
-              transcripts.set(n.id, { at: Date.now(), activeAt: n.activeAt, text })
-            } catch (e) {
-              if (!cached) orca.log(`agent read ${sessionId}: ${String(e)}`)
-              transcripts.set(n.id, { at: Date.now(), activeAt: null, text: cached?.text ?? '' })
-            }
-          }
-          const text = transcripts.get(n.id)?.text
-          if (text) brainText.set(n.id, text)
-        })
-    )
     const links = claudeSessions(raw.flatMap((a) => (a.sessionId ? [a.sessionId] : [])))
     const mail = new Map<string, Mail>()
     await Promise.all(
-      buildMap(raw, new Map(), repoRoles).nodes.map(async (n) => {
-        const m: Mail = { names: new Set(), from: new Set() }
+      buildMap(raw, repoRoles).nodes.map(async (n) => {
+        const m = newMail()
         for (const id of links.get(sessionOf.get(n.terminalId) ?? '') ?? []) {
           let t = tails.get(id)
           if (!t) {
             const file = transcriptFile(id)
             if (!file) continue
-            t = { file, offset: 0, names: new Set(), from: new Set() }
+            t = { file, offset: 0, ...newMail() }
             tails.set(id, t)
           }
           try {
@@ -453,14 +435,15 @@ export default function activate(orca: OrcaWorkerApi): void {
           }
           t.names.forEach((x) => m.names.add(x))
           t.from.forEach((x) => m.from.add(x))
+          t.launches.forEach((x) => m.launches.add(x))
         }
         mail.set(n.id, m)
       })
     )
-    const map = buildMap(raw, brainText, repoRoles, mail)
+    const map = buildMap(raw, repoRoles, mail)
     await Promise.all(map.nodes.map(async (n) => (n.status = await readStatus(n))))
     const open = new Set(raw.map((a) => a.terminalId))
-    for (const cache of [starts, statuses, outcomes, transcripts]) for (const id of cache.keys()) if (!open.has(id)) cache.delete(id)
+    for (const cache of [starts, statuses, outcomes]) for (const id of cache.keys()) if (!open.has(id)) cache.delete(id)
     const linkedIds = new Set([...links.values()].flat())
     for (const id of tails.keys()) if (!linkedIds.has(id)) tails.delete(id)
     const { working, need, done } = map.counts

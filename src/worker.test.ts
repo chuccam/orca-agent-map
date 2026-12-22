@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildMap, parseRepoRoles, parseStatus, parseTranscript, relativeIn, stableSince, todayUsage, type RawAgent } from './worker'
+import { buildMap, newMail, parseRepoRoles, parseStatus, parseTranscript, relativeIn, stableSince, todayUsage, type RawAgent } from './worker'
 
 const ROLES = parseRepoRoles('brain=BRAIN, e2e = qa, junk=NOPE, =DEV')
 
@@ -14,14 +14,21 @@ const agent = (terminalId: string, title: string, repo: string, state: RawAgent[
   workspace: 'main'
 })
 
-test('links agents sharing a task id by tier and hangs them under the brain that mentioned the task', () => {
+const ran = (...commands: string[]) => {
+  const m = newMail()
+  const content = commands.map((command) => ({ type: 'tool_use', name: 'Bash', input: { command } }))
+  parseTranscript(JSON.stringify({ type: 'assistant', message: { content } }), m)
+  return m
+}
+
+test('links agents sharing a task id by tier and hangs them under the brain that launched the task', () => {
   const map = buildMap([
     agent('b', 'Brain', 'brain', 'done'),
     agent('x', 'Plugin Orca trạng thái agent', 'brain'),
     agent('d', 'DEV APP-Search (Search)', 'shop', 'done'),
     agent('q', 'QA APP-Search (Search r3)', 'e2e', 'waiting'),
     agent('q2', 'QA Fee-1f44393 (attribute map)', 'e2e')
-  ], new Map([['b', 'giao APP-Search'], ['x', 'không liên quan']]), ROLES)
+  ], ROLES, new Map([['b', ran('orca agent launch --prompt "APP-Search"')], ['x', ran('ls')]]))
   const byId = Object.fromEntries(map.nodes.map((n) => [n.id, n]))
   assert.equal(byId.b.tier, 0)
   assert.equal(byId.d.role, 'DEV')
@@ -51,7 +58,7 @@ test('an unmounted agent keeps its state start while only updatedAt moves', () =
   assert.equal(stableSince(starts, 't', 'working', 950), 950)
 })
 
-test('each task hangs under every brain session that talked about it, none when no brain did', () => {
+test('a task hangs only under the brain that launched it, not one that mentions or searches for it', () => {
   const map = buildMap(
     [
       agent('b', 'Brain', 'brain'),
@@ -60,16 +67,15 @@ test('each task hangs under every brain session that talked about it, none when 
       agent('e', 'REVIEW APP-Bar (y)', 'shop'),
       agent('f', 'DEV APP-Baz (z)', 'shop')
     ],
+    ROLES,
     new Map([
-      ['b', 'giao APP-Foo hôm qua\n...\n...\n...'],
-      ['daily', 'Brief cho APP-Foo và APP-Bar\n...']
-    ]),
-    ROLES
+      ['b', ran("C='brief'\norca agent launch --prompt \"app-foo $C\"; orca agent launch --prompt 'APP-Bar'")],
+      ['daily', ran("grep -c 'orca agent launch --' APP-Foo.md", 'orca agent launch --help # APP-Bar', 'orca agent launch --prompt APP-Bazaar')]
+    ])
   )
   assert.deepEqual(map.edges, [
     { from: 'b', to: 'd', kind: 'hub' },
-    { from: 'daily', to: 'd', kind: 'hub' },
-    { from: 'daily', to: 'e', kind: 'hub' }
+    { from: 'b', to: 'e', kind: 'hub' }
   ])
 })
 
@@ -96,7 +102,7 @@ test('a brain agent owning the task replaces the hub link', () => {
 
 test('repo roles setting maps untitled agents, ignores bad pairs', () => {
   assert.deepEqual(ROLES, { brain: 'BRAIN', 'e2e': 'QA' })
-  const map = buildMap([agent('n', 'Notes', 'brain'), agent('o', 'Other', 'brain')], new Map(), {})
+  const map = buildMap([agent('n', 'Notes', 'brain'), agent('o', 'Other', 'brain')], {})
   assert.equal(map.nodes[0].tier, 1)
 })
 
@@ -109,7 +115,7 @@ test('today cost and tokens come from the first ccusage day, null when absent', 
 test('a cross-session message links sender to recipient by current title or any past session name', () => {
   const lines = (...xs: object[]) => xs.map((x) => JSON.stringify(x)).join('\n')
   const mail = (text: string) => {
-    const m = { names: new Set<string>(), from: new Set<string>() }
+    const m = newMail()
     parseTranscript(text, m)
     return m
   }
@@ -127,7 +133,6 @@ test('a cross-session message links sender to recipient by current title or any 
   assert.deepEqual([...d.from], ['Việc giao agent'])
   const map = buildMap(
     [agent('b', 'Việc giao agent', 'brain'), agent('d', 'DEV APP-Gc (Gift)', 'shop'), agent('q', 'QA APP-Other', 'e2e')],
-    new Map(),
     ROLES,
     new Map([['d', d], ['q', q]])
   )
