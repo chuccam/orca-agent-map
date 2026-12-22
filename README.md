@@ -22,7 +22,7 @@ The lane comes from the tab title prefix: `BRAIN` → Brain, `DEV` / `REVIEW` / 
 ## Where it shows
 
 - **Sidebar panel** (default): the status bar item `N working · N need you` toggles the right sidebar; pick the Agent Map icon.
-- **Main-area tab**: create an empty file such as `agents.agentmap` inside any Orca workspace and set **Main-area tab file** (Settings → Plugins → Agent Map) to its absolute path. Agent Map then opens there on start and from the status bar.
+- **Main-area tab**: set **Main-area tab file** (Settings → Plugins → Agent Map) to an absolute path such as `/home/me/notes/agents.agentmap` inside any Orca workspace. The file is created if missing. Agent Map then opens there on start and from the status bar; if it cannot, the status bar opens the sidebar panel.
 
 ## Install
 

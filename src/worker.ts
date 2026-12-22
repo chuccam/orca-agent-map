@@ -425,7 +425,8 @@ export default function activate(orca: OrcaWorkerApi): void {
               const text = entries.map((e: any) => e.text ?? '').join('\n')
               transcripts.set(n.id, { at: Date.now(), activeAt: n.activeAt, text })
             } catch (e) {
-              orca.log(`agent read ${sessionId}: ${String(e)}`)
+              if (!cached) orca.log(`agent read ${sessionId}: ${String(e)}`)
+              transcripts.set(n.id, { at: Date.now(), activeAt: null, text: cached?.text ?? '' })
             }
           }
           const text = transcripts.get(n.id)?.text
@@ -523,8 +524,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       orca.log(`mapFile ${file} is in no Orca workspace`)
       return false
     }
-    await orca.host.call('editor.open', { workspaceId: owner.id, path: relativeIn(owner.path, file)! })
-    return true
+    try {
+      if (fs.existsSync(path.dirname(file))) fs.appendFileSync(file, '')
+      await orca.host.call('editor.open', { workspaceId: owner.id, path: relativeIn(owner.path, file)! })
+      return true
+    } catch (e) {
+      orca.log(`open tab: ${String(e)}`)
+      return false
+    }
   }
   orca.commands.register('agent-map.show', async () => {
     if (!(await openTab())) await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })

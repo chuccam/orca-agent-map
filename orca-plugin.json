@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-map",
   "name": "Agent Map",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Every agent across your workspaces on one map: who needs you, who is stuck, what each finished, cost and context, task links, terminal peek.",
   "engines": {
     "orca": ">=1.4.300"
@@ -33,7 +33,7 @@
       {
         "key": "mapFile",
         "title": "Main-area tab file",
-        "description": "Absolute path of an empty *.agentmap file inside one of your Orca workspaces, e.g. /home/me/notes/agents.agentmap. When set, Agent Map opens there as a main-area tab on start and from the status bar. Empty: the status bar opens the sidebar panel.",
+        "description": "Absolute path of a *.agentmap file (created if missing) inside one of your Orca workspaces, e.g. /home/me/notes/agents.agentmap. When set, Agent Map opens there as a main-area tab on start and from the status bar. Empty: the status bar opens the sidebar panel.",
         "type": "string",
         "default": ""
       },
