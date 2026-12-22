@@ -295,32 +295,38 @@ type CliAgent = {
   sessionId: string | null
 }
 
+export function mapCliAgentRows(agents: any[], terminals: any[]): CliAgent[] {
+  const byPane = new Map<string, string>(terminals.map((t) => [`${t.tabId}:${t.leafId}`, t.handle]))
+  return agents.flatMap((a): CliAgent[] => {
+    const sessionId = typeof a.orcaSessionId === 'string' ? a.orcaSessionId : null
+    const chat = a.kind === 'chat' && sessionId !== null
+    const terminalId = a.kind === 'terminal' ? byPane.get(a.paneKey) ?? null : null
+    if (!chat && !terminalId) return []
+    return [{
+      terminalId,
+      title: a.title,
+      agent: a.agent,
+      state: a.state,
+      updatedAt: a.updatedAt,
+      path: String(a.worktreeId).split('::')[1] ?? '',
+      repo: a.repo,
+      workspace: a.workspace,
+      message: a.lastAssistantMessage,
+      sessionId
+    }]
+  })
+}
+
 async function cliAgents(orca: OrcaWorkerApi): Promise<{ agents: CliAgent[]; terminals: string[] | null }> {
   try {
     const [{ agents }, { terminals }] = await Promise.all([
       orcaJson(['agent', 'list']),
       orcaJson(['terminal', 'list'])
     ])
-    const byPane = new Map<string, string>(terminals.map((t: any) => [`${t.tabId}:${t.leafId}`, t.handle]))
-    const list: CliAgent[] = agents.flatMap((a: any): CliAgent[] => {
-      const sessionId = typeof a.orcaSessionId === 'string' ? a.orcaSessionId : null
-      const chat = a.kind === 'chat' && sessionId !== null
-      const terminalId = a.kind === 'terminal' ? byPane.get(a.paneKey) ?? null : null
-      if (!chat && !terminalId) return []
-      return [{
-        terminalId,
-        title: a.title,
-        agent: a.agent,
-        state: a.state,
-        updatedAt: a.updatedAt,
-        path: String(a.worktreeId).split('::')[1] ?? '',
-        repo: a.repo,
-        workspace: a.workspace,
-        message: a.lastAssistantMessage,
-        sessionId
-      }]
-    })
-    return { agents: list, terminals: [...byPane.values()] }
+    return {
+      agents: mapCliAgentRows(agents, terminals),
+      terminals: [...new Set(terminals.map((t: any) => t.handle))]
+    }
   } catch (e) {
     orca.log(`orca cli: ${String(e)}`)
     return { agents: [], terminals: null }

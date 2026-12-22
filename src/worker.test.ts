@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildMap, newMail, parseRepoRoles, parseStatus, parseTranscript, relativeIn, stableSince, todayUsage, type RawAgent } from './worker'
+import { buildMap, mapCliAgentRows, newMail, parseRepoRoles, parseStatus, parseTranscript, relativeIn, stableSince, todayUsage, type RawAgent } from './worker'
 
 const ROLES = parseRepoRoles('brain=BRAIN, e2e = qa, junk=NOPE, =DEV')
 
@@ -49,6 +49,18 @@ test('keeps the trimmed last message, null when blank', () => {
   ])
   assert.equal(map.nodes[0].message, 'xong rồi')
   assert.equal(map.nodes[1].message, null)
+})
+
+test('keeps chat agents without terminal handles and gives them stable session ids', () => {
+  const rows = mapCliAgentRows([
+    { kind: 'chat', orcaSessionId: 'chat-1', title: 'Chat task', agent: 'claude', state: 'working', updatedAt: 10, worktreeId: 'repo::/repo', repo: 'repo', workspace: 'main' },
+    { kind: 'terminal', orcaSessionId: 'terminal-1', paneKey: 'tab:leaf', title: 'DEV Task', agent: 'codex', state: 'working', updatedAt: 20, worktreeId: 'repo::/repo', repo: 'repo', workspace: 'main' }
+  ], [{ tabId: 'tab', leafId: 'leaf', handle: 'terminal-handle' }])
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].terminalId, null)
+  assert.equal(rows[0].sessionId, 'chat-1')
+  assert.equal(rows[1].terminalId, 'terminal-handle')
+  assert.equal(buildMap([{ ...agent('unused', 'Chat task', 'repo'), terminalId: null, sessionId: 'chat-1' }]).nodes[0].id, 'session:chat-1')
 })
 
 test('an unmounted agent keeps its state start while only updatedAt moves', () => {
